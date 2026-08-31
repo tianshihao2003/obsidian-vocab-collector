@@ -4,13 +4,13 @@
 
 ## 项目简介
 
-Obsidian 插件「Vocab Collector」：在任意笔记中选中英文单词/短语，一键收录到设定词汇表文件的 Markdown 表格，释义/音标/例句由 AI 自动填充，弹窗确认后写入。
+Obsidian 插件「Vocab Collector」：在任意笔记中选中英文单词/短语，右键「添加单词」直接写入设定词汇表文件的 Markdown 表格，无 AI、无弹窗，释义与音标留空由用户后续补充，写入后自动跳转到词汇表文件。
 
-- 选中收录：命令面板 `收录单词到词汇表` + 编辑器右键菜单 `📚 收录单词到词汇表`
-- AI 翻译三级降级：`copilot`（复用本机 Copilot 插件 LLM，零配置）→ `custom`（自定义 OpenAI 兼容接口）→ `free`（免费词典兜底）；翻译失败仍可手填后写入
-- 词汇表：5 列 `单词 | 音标 | 释义 | 例句 | 日期`，首次写入自动将旧 2 列空表头迁移，去重键为单词归一化（小写/全半角/空格），支持覆盖或跳过、末尾追加或字母序
-- 弹窗确认：可编辑单词/音标/释义/例句/日期五字段，确认后写入
-- 零运行时依赖；纯逻辑层 `logic.ts` + `translate.ts` 可被 `node:test` 测试
+- 选中收录：命令面板 `添加单词到词汇表` + 编辑器右键菜单 `添加单词`
+- 无 AI：选中文本直接作为 `单词` 列写入，`音标`/`释义` 留空，`日期` 自动填当天
+- 词汇表：4 列 `单词 | 音标 | 释义 | 日期`，首次写入自动将旧 2 列空表头/旧 5 列（含例句）迁移，去重键为单词归一化（小写/全半角/空格），支持覆盖或跳过、末尾追加或字母序
+- 自动跳转：写入成功后 `workspace.getLeaf(false).openFile` 跳转到词汇表文件
+- 零运行时依赖；纯逻辑层 `logic.ts` 可被 `node:test` 测试
 
 ## 规范同步（强制）
 
@@ -22,7 +22,7 @@ Obsidian 插件「Vocab Collector」：在任意笔记中选中英文单词/短�
 ## 位置与仓库
 
 - 项目根目录：本目录（`plug-in/Obsidian/obsidian-vocab-collector`，博客主仓已通过 `/plug-in/` 忽略，不随博客提交）
-- 独立 git 仓库（待创建，参考 `obsidian-category-autofill` 的 `dumplingandcake` 远端与 `http.proxy=http://127.0.0.1:7890` 代理）
+- 独立 git 仓库（已创建，`http.proxy=http://127.0.0.1:7890`）
 - GitHub 走 FlClash 代理；未开时推不上去，提醒用户开代理
 
 ## 命令
@@ -46,14 +46,14 @@ pnpm typecheck    # 仅类型检查
 
 1. 写入必须通过 `vault.process`（未打开）或编辑器已打开时的原子写入，避免丢弃未保存正文
 2. 表格首个匹配区为目标（`frontmatter ---` 之后首个 `|...|` + `|---|---|` 区），解析失败追加新表而非覆盖
-3. 去重归一化：`trim+toLowerCase+全半角转换+多空格压一`，重复时按 `overwriteExisting` 决定跳过或更新
-4. 旧 2 列/空表头自动迁移为 5 列，保持存量释义不丢
-5. AI 失败不阻断收录，弹窗仍可手填
+3. 去重归一化：`trim+toLowerCase+全半角转换+多空格压一`，重复时按 `overwriteExisting` 决定跳过或覆盖
+4. 旧 2 列/空表头与旧 5 列（含例句）自动迁移为 4 列，保持存量数据，历史例句列被丢弃
+5. 无 AI、无弹窗，选中即写入，写入后自动跳转
 
 ## 架构约束
 
-- 纯逻辑放 `logic.ts`/`translate.ts`，`main.ts` 只做 Obsidian API 接线；`allowImportingTsExtensions` 故 import 带 `.ts`
-- 设置项必带默认值 `Object.assign` 合并，老 `data.json` 自动迁移
+- 纯逻辑放 `logic.ts`，`main.ts` 只做 Obsidian API 接线；`allowImportingTsExtensions` 故 import 带 `.ts`
+- 设置项必带默认值 `Object.assign` 合并，老 `data.json` 的历史 AI 字段自动迁移丢弃
 - `VAULT_PATHS` 在 `esbuild.config.mjs` 顶部
 - 右键菜单用 `workspace.on("editor-menu")` 注册
 
