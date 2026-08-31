@@ -193,13 +193,14 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("AI 来源")
-			.setDesc("copilot：优先复用本机 Copilot 插件的 LLM；custom：用下方自定义 OpenAI 兼容接口；free：仅用免费词典（无中文释义）。")
+			.setDesc("opencode：专门适配你的 OpenCode Go 接口（自动多模型回退）；copilot：复用本机 Copilot；custom：任意 OpenAI 兼容接口；free：仅免费词典。")
 			.addDropdown((dropdown) =>
 				dropdown
+					.addOption("opencode", "OpenCode Go（推荐）")
 					.addOption("copilot", "复用 Copilot 插件")
 					.addOption("custom", "自定义 OpenAI 兼容接口")
 					.addOption("free", "免费词典")
-					.setValue(this.plugin.settings.aiProvider)
+					.setValue(this.plugin.settings.aiProvider as string)
 					.onChange(async (value) => {
 						this.plugin.settings.aiProvider = value as VocabCollectorSettings["aiProvider"];
 						await this.plugin.saveSettings();
@@ -207,7 +208,8 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 					}),
 			);
 
-		const showCustom = this.plugin.settings.aiProvider !== "free";
+		const provider = (this.plugin.settings.aiProvider as string) ?? "opencode";
+		const showCustom = provider !== "free";
 
 		if (showCustom) {
 			new Setting(containerEl)

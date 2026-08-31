@@ -1,4 +1,4 @@
-export type AiProvider = "copilot" | "custom" | "free";
+export type AiProvider = "copilot" | "custom" | "free" | "opencode";
 
 export interface VocabCollectorSettings {
 	targetFile: string;
@@ -14,10 +14,10 @@ export interface VocabCollectorSettings {
 
 export const DEFAULT_SETTINGS: VocabCollectorSettings = {
 	targetFile: "content/posts/English笔记本/日常编程英语单词积累.md",
-	aiProvider: "copilot",
-	customBaseUrl: "https://api.openai.com",
+	aiProvider: "opencode",
+	customBaseUrl: "https://opencode.ai/zen/go/v1",
 	customApiKey: "",
-	customModel: "gpt-4o-mini",
+	customModel: "mimo-v2.5",
 	includePhonetic: true,
 	includeExample: true,
 	overwriteExisting: false,
@@ -31,3 +31,6 @@ export interface VocabEntry {
 	example: string;
 	date: string;
 }
+
+export const OPENCODE_BASE_URL = "https://opencode.ai/zen/go/v1";
+export const OPENCODE_FALLBACK_MODELS = ["mimo-v2.5", "glm-5", "qwen3.7-plus", "deepseek-v4-flash", "kimi-k2.5"] as const;
