@@ -28,19 +28,34 @@ function extractJson(text: string): unknown {
 	}
 }
 
-function coerceTranslateResult(raw: unknown, fallbackWord: string): TranslateResult {
+function coerceTranslateResult(raw: unknown, _fallbackWord: string): TranslateResult {
 	if (raw && typeof raw === "object") {
 		const r = raw as Record<string, unknown>;
-		return {
-			phonetic: typeof r.phonetic === "string" ? r.phonetic : "",
-			meaning: typeof r.meaning === "string" ? r.meaning : (typeof r.translation === "string" ? r.translation : ""),
-			example: typeof r.example === "string" ? r.example : (typeof r.sentence === "string" ? r.sentence : ""),
-		};
+		const phonetic = typeof r.phonetic === "string" ? r.phonetic : "";
+		const meaning =
+			typeof r.meaning === "string"
+				? r.meaning
+				: typeof r.translation === "string"
+					? r.translation
+					: typeof r.definition === "string"
+						? r.definition
+						: "";
+		const example =
+			typeof r.example === "string" ? r.example : typeof r.sentence === "string" ? r.sentence : "";
+		return { phonetic, meaning, example };
 	}
 	if (typeof raw === "string") {
 		return { phonetic: "", meaning: raw, example: "" };
 	}
-	return { phonetic: "", meaning: "", example: fallbackWord };
+	return { phonetic: "", meaning: "", example: "" };
+}
+
+function buildChatUrl(baseUrl: string): string {
+	const trimmed = baseUrl.trim().replace(/\/+$/, "");
+	if (trimmed.endsWith("/v1")) return `${trimmed}/chat/completions`;
+	if (trimmed.endsWith("/chat/completions")) return trimmed;
+	if (trimmed.includes("/v1/")) return `${trimmed.replace(/\/+$/, "")}`;
+	return `${trimmed}/v1/chat/completions`;
 }
 
 async function callOpenAiCompatible(
@@ -49,30 +64,46 @@ async function callOpenAiCompatible(
 	model: string,
 	word: string,
 ): Promise<TranslateResult | null> {
-	const url = `${baseUrl.replace(/\/+$/, "")}/v1/chat/completions`;
+	const url = buildChatUrl(baseUrl);
+	const modelId = model.trim();
 	const body = JSON.stringify({
-		model,
+		model: modelId,
 		messages: [
 			{ role: "system", content: TRANSLATE_SYSTEM_PROMPT },
 			{ role: "user", content: word },
 		],
 		temperature: 0.3,
 	});
-	const res = await requestUrl({
-		url,
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			Authorization: `Bearer ${apiKey}`,
-		},
-		body,
-		throw: false,
-	});
-	if (res.status < 200 || res.status >= 300) return null;
+	let res: Awaited<ReturnType<typeof requestUrl>>;
+	try {
+		res = await requestUrl({
+			url,
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${apiKey.trim()}`,
+			},
+			body,
+			throw: false,
+		});
+	} catch (e) {
+		console.error("[vocab-collector] requestUrl 异常：", e, { url, model: modelId });
+		return null;
+	}
+	if (res.status < 200 || res.status >= 300) {
+		console.warn("[vocab-collector] 翻译接口返回非 2xx：", res.status, res.text?.slice?.(0, 500) ?? res.json, {
+			url,
+			model: modelId,
+		});
+		return null;
+	}
 	const json = res.json as unknown;
 	const content =
 		(json as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content ?? "";
-	if (!content) return null;
+	if (!content) {
+		console.warn("[vocab-collector] 翻译接口返回空 content：", json);
+		return null;
+	}
 	const parsed = extractJson(content);
 	if (!parsed) return { phonetic: "", meaning: content.slice(0, 200), example: "" };
 	return coerceTranslateResult(parsed, word);
@@ -81,9 +112,11 @@ async function callOpenAiCompatible(
 async function tryCopilotTranslate(app: App, word: string): Promise<TranslateResult | null> {
 	const maybePlugins = (app as unknown as { plugins?: { plugins?: Record<string, unknown> } }).plugins?.plugins;
 	const copilot = maybePlugins?.["copilot"] as unknown as Record<string, unknown> | undefined;
-	if (!copilot) return null;
+	if (!copilot) {
+		console.warn("[vocab-collector] 未检测到 copilot 插件实例（app.plugins.plugins.copilot 为空）");
+		return null;
+	}
 
-	// 1) 尝试直接调用 Copilot 暴露的 LLM 方法（不同版本字段名不同，做兼容探测）
 	const candidates = ["api", "llm", "chain", "copilotApi", "openAiApi"] as const;
 	for (const key of candidates) {
 		const api = copilot[key] as unknown as Record<string, unknown> | undefined;
@@ -102,19 +135,23 @@ async function tryCopilotTranslate(app: App, word: string): Promise<TranslateRes
 						return { phonetic: "", meaning: out.slice(0, 200), example: "" };
 					}
 					if (out && typeof out === "object") return coerceTranslateResult(out, word);
-				} catch {
-					// 探测失败，继续下一个
+				} catch (e) {
+					console.warn("[vocab-collector] copilot 探测调用失败：", e);
 				}
 			}
 		}
 	}
 
-	// 2) 尝试读取 Copilot 的本地存储配置，复用其 Key/BaseUrl/Model 走兼容接口
 	try {
 		const adapter = (app.vault as unknown as { adapter?: { read?: (p: string) => Promise<string> } }).adapter;
 		if (adapter?.read) {
 			const raw = await adapter.read(".obsidian/plugins/copilot/data.json");
 			const data = JSON.parse(raw) as Record<string, unknown>;
+			const activeModels = (data.activeModels as { name: string; provider: string; enabled: boolean; apiKey: string }[] | undefined) ?? [];
+			const enabled = activeModels.filter((m) => m.enabled);
+			if (enabled.length === 0) {
+				console.warn("[vocab-collector] copilot data.json 中无 enabled 模型");
+			}
 			const apiKey =
 				(data.openAIApiKey as string) ??
 				(data.openAiApiKey as string) ??
@@ -126,10 +163,12 @@ async function tryCopilotTranslate(app: App, word: string): Promise<TranslateRes
 			if (typeof apiKey === "string" && apiKey.trim() !== "") {
 				const r = await callOpenAiCompatible(String(baseUrl), String(apiKey), String(model), word);
 				if (r) return r;
+			} else {
+				console.warn("[vocab-collector] copilot data.json 未配置可用 apiKey，无法复用其接口（isPaidUser/isPlusUser 均为 false，entitlementToken 为空）");
 			}
 		}
-	} catch {
-		// 读不到 Copilot 配置，降级
+	} catch (e) {
+		console.warn("[vocab-collector] 读取 copilot data.json 失败：", e);
 	}
 	return null;
 }
@@ -145,12 +184,17 @@ async function freeDictionaryTranslate(word: string): Promise<TranslateResult | 
 		const arr = res.json as unknown[];
 		if (!Array.isArray(arr) || arr.length === 0) return null;
 		const first = arr[0] as Record<string, unknown>;
-		const phonetic = (first.phonetic as string) ?? ((first.phonetics as { text?: string }[])?.find((p) => p.text)?.text ?? "");
+		const phonetic =
+			(first.phonetic as string) ?? ((first.phonetics as { text?: string }[])?.find((p) => p.text)?.text ?? "");
 		const meanings = first.meanings as { definitions?: { definition?: string }[] }[] | undefined;
 		const definition = meanings?.[0]?.definitions?.[0]?.definition ?? "";
-		// 免费接口没有中文释义，这里仅作英文释义兜底，外层会提示用户手填
-		return { phonetic: typeof phonetic === "string" ? phonetic : "", meaning: typeof definition === "string" ? definition : "", example: "" };
-	} catch {
+		return {
+			phonetic: typeof phonetic === "string" ? phonetic : "",
+			meaning: typeof definition === "string" ? definition : "",
+			example: "",
+		};
+	} catch (e) {
+		console.warn("[vocab-collector] 免费词典请求失败：", e);
 		return null;
 	}
 }
@@ -170,8 +214,9 @@ export async function translateWord(
 			const r2 = await callOpenAiCompatible(settings.customBaseUrl, settings.customApiKey, settings.customModel, clean);
 			if (r2 && r2.meaning) return r2;
 		}
+		if (r && (r.phonetic || r.meaning || r.example)) return r;
 		const r3 = await freeDictionaryTranslate(clean);
-		if (r3) return r3;
+		if (r3 && r3.meaning) return r3;
 		return { phonetic: r?.phonetic ?? "", meaning: r?.meaning ?? "", example: r?.example ?? "" };
 	}
 
@@ -179,6 +224,8 @@ export async function translateWord(
 		if (settings.customApiKey.trim() !== "") {
 			const r = await callOpenAiCompatible(settings.customBaseUrl, settings.customApiKey, settings.customModel, clean);
 			if (r) return r;
+		} else {
+			console.warn("[vocab-collector] 自定义模式但 apiKey 为空，已降级到免费词典");
 		}
 		const r2 = await freeDictionaryTranslate(clean);
 		if (r2) return r2;
