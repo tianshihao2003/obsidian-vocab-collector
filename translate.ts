@@ -1,16 +1,15 @@
 import { Notice, requestUrl } from "obsidian";
 import type { App } from "obsidian";
 import type { VocabCollectorSettings } from "./settings.ts";
-import { OPENCODE_BASE_URL, OPENCODE_FALLBACK_MODELS } from "./settings.ts";
+import { OPENCODE_BASE_URL } from "./settings.ts";
 
 export interface TranslateResult {
 	phonetic: string;
 	meaning: string;
-	example: string;
 }
 
-const TRANSLATE_SYSTEM_PROMPT =
-	"你是一个中英词典助手，面向编程与日常通用场景。用户输入英文单词或短语，你必须返回 JSON：{\"phonetic\": \"/音标/\"（如 /səˈvɜːr/，无则空串）, \"meaning\": \"中文释义，多个义项用，隔开，简洁\", \"example\": \"英文例句，需包含该词\"}。meaning 必须是中文。只输出 JSON，不要解释。";
+const TRANSLATE_USER_PROMPT = (word: string) =>
+	`单词：${word}\n只返回 JSON {"phonetic":"/音标/","meaning":"中文释义"}，meaning 必须是中文，不要解释。`;
 
 function extractJson(text: string): unknown {
 	const trimmed = text.trim();
@@ -51,14 +50,12 @@ function coerceTranslateResult(raw: unknown): TranslateResult {
 					: typeof r.definition === "string"
 						? r.definition
 						: "";
-		const example =
-			typeof r.example === "string" ? r.example : typeof r.sentence === "string" ? r.sentence : "";
-		return { phonetic, meaning, example };
+		return { phonetic, meaning };
 	}
 	if (typeof raw === "string") {
-		return { phonetic: "", meaning: raw, example: "" };
+		return { phonetic: "", meaning: raw };
 	}
-	return { phonetic: "", meaning: "", example: "" };
+	return { phonetic: "", meaning: "" };
 }
 
 function buildChatUrl(baseUrl: string): string {
@@ -79,16 +76,14 @@ async function requestChatCompletions(
 	apiKey: string,
 	model: string,
 	word: string,
-): Promise<{ content: string | null; error: string | null; status: number }> {
+): Promise<{ content: string | null; error: string | null }> {
 	const url = buildChatUrl(baseUrl);
 	const modelId = model.trim();
 	const body = JSON.stringify({
 		model: modelId,
-		messages: [
-			{ role: "system", content: TRANSLATE_SYSTEM_PROMPT },
-			{ role: "user", content: word },
-		],
+		messages: [{ role: "user", content: TRANSLATE_USER_PROMPT(word) }],
 		temperature: 0.2,
+		max_tokens: 120,
 	});
 	let res: Awaited<ReturnType<typeof requestUrl>>;
 	try {
@@ -104,23 +99,22 @@ async function requestChatCompletions(
 		});
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e);
-		console.error("[vocab-collector] requestUrl 异常：", msg, { url, model: modelId });
-		return { content: null, error: msg, status: 0 };
+		console.warn("[vocab-collector] requestUrl 异常：", msg, { url, model: modelId });
+		return { content: null, error: msg };
 	}
 	if (res.status < 200 || res.status >= 300) {
 		const raw = (res.text ?? JSON.stringify(res.json ?? "")).slice(0, 800);
 		console.warn("[vocab-collector] 翻译接口非 2xx：", res.status, raw, { url, model: modelId });
 		const j = res.json as RawChatResponse | null;
-		const errMsg = j?.error?.message ?? raw;
-		return { content: null, error: errMsg, status: res.status };
+		return { content: null, error: j?.error?.message ?? raw };
 	}
 	const json = res.json as RawChatResponse;
 	const content = json?.choices?.[0]?.message?.content ?? "";
 	if (!content) {
 		console.warn("[vocab-collector] 翻译接口空 content：", json);
-		return { content: null, error: "空响应", status: res.status };
+		return { content: null, error: "空响应" };
 	}
-	return { content: stripCodeFence(content), error: null, status: res.status };
+	return { content: stripCodeFence(content), error: null };
 }
 
 async function callOpenAiCompatible(
@@ -133,45 +127,14 @@ async function callOpenAiCompatible(
 	if (error || !content) return null;
 	const parsed = extractJson(content);
 	if (!parsed) {
-		if (hasChinese(content)) return { phonetic: "", meaning: content.slice(0, 200), example: "" };
-		return { phonetic: "", meaning: content.slice(0, 200), example: "" };
+		if (hasChinese(content)) return { phonetic: "", meaning: content.slice(0, 200) };
+		return { phonetic: "", meaning: content.slice(0, 200) };
 	}
 	const coerced = coerceTranslateResult(parsed);
 	if (coerced.meaning && !hasChinese(coerced.meaning) && hasChinese(content)) {
 		coerced.meaning = content.slice(0, 200);
 	}
 	return coerced;
-}
-
-/** OpenCode Go 专用：自动重试多模型，直到拿到中文释义 */
-async function callOpenCodeWithFallback(
-	baseUrl: string,
-	apiKey: string,
-	preferredModel: string,
-	word: string,
-): Promise<TranslateResult | null> {
-	const tryModels = [preferredModel, ...OPENCODE_FALLBACK_MODELS.filter((m) => m !== preferredModel)];
-	for (const model of tryModels) {
-		const { content, error } = await requestChatCompletions(baseUrl, apiKey, model, word);
-		if (error || !content) {
-			if (error?.includes("not supported") || error?.includes("Model")) continue;
-			if (error) continue;
-			continue;
-		}
-		const parsed = extractJson(content);
-		if (!parsed) {
-			if (hasChinese(content)) return { phonetic: "", meaning: content.slice(0, 200), example: "" };
-			continue;
-		}
-		const coerced = coerceTranslateResult(parsed);
-		if (!coerced.meaning) continue;
-		if (!hasChinese(coerced.meaning)) {
-			console.warn("[vocab-collector] OpenCode 模型返回非中文释义，尝试下一模型：", { model, meaning: coerced.meaning });
-			continue;
-		}
-		return coerced;
-	}
-	return null;
 }
 
 async function tryCopilotTranslate(app: App, word: string): Promise<TranslateResult | null> {
@@ -187,13 +150,13 @@ async function tryCopilotTranslate(app: App, word: string): Promise<TranslateRes
 			if (typeof f === "function") {
 				try {
 					const out = await (f as (p: unknown) => Promise<unknown>).call(api, {
-						prompt: `${TRANSLATE_SYSTEM_PROMPT}\n\n${word}`,
+						prompt: TRANSLATE_USER_PROMPT(word),
 						word,
 					});
 					if (typeof out === "string") {
 						const parsed = extractJson(stripCodeFence(out));
 						if (parsed) return coerceTranslateResult(parsed);
-						return { phonetic: "", meaning: out.slice(0, 200), example: "" };
+						return { phonetic: "", meaning: out.slice(0, 200) };
 					}
 					if (out && typeof out === "object") return coerceTranslateResult(out);
 				} catch {
@@ -244,7 +207,6 @@ async function freeDictionaryTranslate(word: string): Promise<TranslateResult | 
 		return {
 			phonetic: typeof phonetic === "string" ? phonetic : "",
 			meaning: typeof definition === "string" ? definition : "",
-			example: "",
 		};
 	} catch {
 		return null;
@@ -257,7 +219,7 @@ export async function translateWord(
 	settings: VocabCollectorSettings,
 ): Promise<TranslateResult> {
 	const clean = word.trim();
-	if (clean === "") return { phonetic: "", meaning: "", example: "" };
+	if (clean === "") return { phonetic: "", meaning: "" };
 
 	const provider = (settings.aiProvider as string) ?? "opencode";
 
@@ -267,15 +229,20 @@ export async function translateWord(
 		if (!key) {
 			new Notice("OpenCode 模式未配置 API Key，已降级到免费词典");
 			const r = await freeDictionaryTranslate(clean);
-			return r ?? { phonetic: "", meaning: "", example: "" };
+			return r ?? { phonetic: "", meaning: "" };
 		}
-		const r = await callOpenCodeWithFallback(base, key, settings.customModel || "mimo-v2.5", clean);
-		if (r && r.meaning) return r;
+		const r = await callOpenAiCompatible(base, key, settings.customModel || "glm-5", clean);
+		if (r && r.meaning) {
+			if (!hasChinese(r.meaning)) {
+				console.warn("[vocab-collector] OpenCode 返回非中文释义：", r.meaning);
+			}
+			return r;
+		}
 		const fb = await freeDictionaryTranslate(clean);
 		if (fb && fb.meaning) return { ...fb, meaning: `${fb.meaning}（OpenCode 翻译失败，已用英文释义）` };
 		if (r) return r;
 		new Notice("OpenCode 翻译失败，请检查 Key/模型或网络，已打开手填弹窗");
-		return { phonetic: "", meaning: "", example: "" };
+		return { phonetic: "", meaning: "" };
 	}
 
 	if (provider === "copilot") {
@@ -285,10 +252,10 @@ export async function translateWord(
 			const r2 = await callOpenAiCompatible(settings.customBaseUrl, settings.customApiKey, settings.customModel, clean);
 			if (r2 && r2.meaning) return r2;
 		}
-		if (r && (r.phonetic || r.meaning || r.example)) return r;
+		if (r && (r.phonetic || r.meaning)) return r;
 		const r3 = await freeDictionaryTranslate(clean);
 		if (r3 && r3.meaning) return r3;
-		return { phonetic: r?.phonetic ?? "", meaning: r?.meaning ?? "", example: r?.example ?? "" };
+		return { phonetic: r?.phonetic ?? "", meaning: r?.meaning ?? "" };
 	}
 
 	if (provider === "custom") {
@@ -298,7 +265,7 @@ export async function translateWord(
 		}
 		const r2 = await freeDictionaryTranslate(clean);
 		if (r2) return r2;
-		return { phonetic: "", meaning: "", example: "" };
+		return { phonetic: "", meaning: "" };
 	}
 
 	const r = await freeDictionaryTranslate(clean);
@@ -307,5 +274,5 @@ export async function translateWord(
 		const r2 = await callOpenAiCompatible(settings.customBaseUrl, settings.customApiKey, settings.customModel, clean);
 		if (r2) return r2;
 	}
-	return { phonetic: "", meaning: "", example: "" };
+	return { phonetic: "", meaning: "" };
 }

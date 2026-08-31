@@ -76,7 +76,6 @@ export default class VocabCollectorPlugin extends Plugin {
 				word,
 				phonetic: translated.phonetic ?? "",
 				meaning: translated.meaning ?? "",
-				example: translated.example ?? "",
 				date: todayString(),
 			};
 			new VocabConfirmModal(this.app, draft, (entry) => {
@@ -87,7 +86,7 @@ export default class VocabCollectorPlugin extends Plugin {
 			new Notice("翻译失败，已打开手动填写弹窗");
 			new VocabConfirmModal(
 				this.app,
-				{ word, phonetic: "", meaning: "", example: "", date: todayString() },
+				{ word, phonetic: "", meaning: "", date: todayString() },
 				(entry) => {
 					void this.writeEntry(entry);
 				},
@@ -248,7 +247,7 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("覆盖已存在的单词")
-			.setDesc("关闭时重复单词跳过写入，开启则更新释义/音标/例句。")
+			.setDesc("关闭时重复单词跳过写入，开启则更新释义/音标。")
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.overwriteExisting).onChange(async (value) => {
 					this.plugin.settings.overwriteExisting = value;

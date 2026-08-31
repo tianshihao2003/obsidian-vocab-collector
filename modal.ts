@@ -17,21 +17,19 @@ export class VocabConfirmModal extends Modal {
 		contentEl.empty();
 		contentEl.createEl("h2", { text: "确认收录单词" });
 		contentEl.createEl("p", {
-			text: "可在写入前修改释义、音标与例句，确认后写入词汇表。",
+			text: "可在写入前修改释义与音标，确认后写入词汇表。",
 			attr: { style: "opacity:.7;margin-top:4px;" },
 		});
 
-		new Setting(contentEl)
-			.setName("单词")
-			.addText((t) =>
-				t.setValue(this.entry.word).onChange((v) => {
-					this.entry.word = v.trim();
-				}),
-			);
+		new Setting(contentEl).setName("单词").addText((t) =>
+			t.setValue(this.entry.word).onChange((v) => {
+				this.entry.word = v.trim();
+			}),
+		);
 
 		new Setting(contentEl)
 			.setName("音标")
-			.setDesc("如 /səˈvɜːr/，留空亦可")
+			.setDesc("如 /ˈsɜːvər/，留空亦可")
 			.addText((t) =>
 				t.setPlaceholder("/.../").setValue(this.entry.phonetic).onChange((v) => {
 					this.entry.phonetic = v.trim();
@@ -47,24 +45,15 @@ export class VocabConfirmModal extends Modal {
 				}),
 			);
 
-		new Setting(contentEl)
-			.setName("例句")
-			.setDesc("英文例句，需包含该词")
-			.addTextArea((t) =>
-				t.setPlaceholder("This server handles...").setValue(this.entry.example).onChange((v) => {
-					this.entry.example = v.trim();
-				}),
-			);
+		new Setting(contentEl).setName("日期").addText((t) =>
+			t.setValue(this.entry.date).onChange((v) => {
+				this.entry.date = v.trim();
+			}),
+		);
 
-		new Setting(contentEl)
-			.setName("日期")
-			.addText((t) =>
-				t.setValue(this.entry.date).onChange((v) => {
-					this.entry.date = v.trim();
-				}),
-			);
-
-		const btnRow = contentEl.createDiv({ attr: { style: "display:flex;justify-content:flex-end;gap:8px;margin-top:16px;" } });
+		const btnRow = contentEl.createDiv({
+			attr: { style: "display:flex;justify-content:flex-end;gap:8px;margin-top:16px;" },
+		});
 		const cancelBtn = btnRow.createEl("button", { text: "取消" });
 		cancelBtn.addEventListener("click", () => this.close());
 		const confirmBtn = btnRow.createEl("button", { text: "确认写入", cls: "mod-cta" });

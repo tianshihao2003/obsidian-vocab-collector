@@ -1,8 +1,8 @@
 /** 纯逻辑模块：表格解析、迁移、去重与插入，不依赖 Obsidian API。 */
 import type { VocabEntry } from "./settings.ts";
 
-export const CANONICAL_HEADER = ["单词", "音标", "释义", "例句", "日期"];
-export const CANONICAL_SEPARATOR = "| --- | --- | --- | --- | --- |";
+export const CANONICAL_HEADER = ["单词", "音标", "释义", "日期"];
+export const CANONICAL_SEPARATOR = "| --- | --- | --- | --- |";
 export const CANONICAL_HEADER_LINE = `| ${CANONICAL_HEADER.join(" | ")} |`;
 
 export function todayString(): string {
@@ -11,7 +11,6 @@ export function todayString(): string {
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** 归一化单词：去首尾空格、全角转半角、小写、多空格压一。 */
 export function normalizeWord(word: string): string {
 	let s = word.trim().toLowerCase();
 	s = s.replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
@@ -84,17 +83,13 @@ export interface UpsertResult {
 	result: "inserted" | "updated" | "skipped" | "created";
 }
 
-export function upsertTable(
-	content: string,
-	entry: VocabEntry,
-	options: UpsertOptions,
-): UpsertResult {
+export function upsertTable(content: string, entry: VocabEntry, options: UpsertOptions): UpsertResult {
 	const normalized = content.replace(/\r\n/g, "\n");
 	const lines = normalized.split("\n");
 	const frontmatterEnd = findFrontmatterEnd(lines);
 	const range = findTableRange(lines, frontmatterEnd);
 
-	const newRowCells = [entry.word, entry.phonetic, entry.meaning, entry.example, entry.date];
+	const newRowCells = [entry.word, entry.phonetic, entry.meaning, entry.date];
 	const newRow = buildRow(newRowCells);
 
 	if (!range) {
@@ -108,7 +103,9 @@ export function upsertTable(
 
 	const headerCells = parseCells(lines[range.start]);
 	const needsMigration =
-		headerCells.length !== CANONICAL_HEADER.length || isEmptyHeader(headerCells) || headerCells.join("|") !== CANONICAL_HEADER.join("|");
+		headerCells.length !== CANONICAL_HEADER.length ||
+		isEmptyHeader(headerCells) ||
+		headerCells.join("|") !== CANONICAL_HEADER.join("|");
 
 	const workingLines = [...lines];
 	if (needsMigration) {
@@ -118,7 +115,10 @@ export function upsertTable(
 			const cells = parseCells(workingLines[r]);
 			let migrated: string[];
 			if (cells.length === 2) {
-				migrated = [cells[0], "", cells[1], "", ""];
+				migrated = [cells[0], "", cells[1], ""];
+			} else if (cells.length === 5) {
+				// 旧 5 列（含例句）的第四列丢弃
+				migrated = [cells[0], cells[1], cells[2], cells[4]];
 			} else if (cells.length < CANONICAL_HEADER.length) {
 				migrated = [...cells];
 				while (migrated.length < CANONICAL_HEADER.length) migrated.push("");
@@ -126,6 +126,10 @@ export function upsertTable(
 				migrated = cells.slice(0, CANONICAL_HEADER.length);
 			} else {
 				migrated = cells;
+			}
+			// 兜底：若第四列看起来像英文例句（无中文且较长），当作日期错位，丢弃该列
+			if (migrated.length === 4 && migrated[3] && !/[\u4e00-\u9fff]/.test(migrated[3]) && migrated[3].length > 12) {
+				migrated = [migrated[0], migrated[1], migrated[2], ""];
 			}
 			workingLines[r] = buildRow(migrated);
 		}
