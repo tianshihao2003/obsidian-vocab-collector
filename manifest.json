@@ -1,0 +1,9 @@
+{
+	"id": "vocab-collector",
+	"name": "Vocab Collector",
+	"version": "1.0.0",
+	"minAppVersion": "0.15.0",
+	"description": "划词收录到词汇表，AI 自动翻译释义、音标与例句",
+	"author": "dumplingandcake",
+	"isDesktopOnly": false
+}

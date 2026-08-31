@@ -1,0 +1,20 @@
+{
+	"name": "obsidian-vocab-collector",
+	"version": "1.0.0",
+	"description": "划词收录到词汇表，AI 自动翻译释义、音标与例句",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "pnpm typecheck && node esbuild.config.mjs production",
+		"typecheck": "tsc --noEmit",
+		"test": "node --test logic.test.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^22.10.0",
+		"builtin-modules": "^5.0.0",
+		"esbuild": "^0.24.2",
+		"obsidian": "^1.8.7",
+		"tslib": "^2.8.1",
+		"typescript": "^5.7.3"
+	}
+}
