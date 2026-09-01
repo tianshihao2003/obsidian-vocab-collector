@@ -45,6 +45,7 @@ export default class VocabCollectorPlugin extends Plugin {
 			cleaned.targetFile = typeof data.targetFile === "string" ? data.targetFile : undefined;
 			cleaned.overwriteExisting = typeof data.overwriteExisting === "boolean" ? data.overwriteExisting : undefined;
 			cleaned.sortAlphabetically = typeof data.sortAlphabetically === "boolean" ? data.sortAlphabetically : undefined;
+			cleaned.openAfterAdd = typeof data.openAfterAdd === "boolean" ? data.openAfterAdd : undefined;
 		}
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, cleaned);
 	}
@@ -185,7 +186,7 @@ export default class VocabCollectorPlugin extends Plugin {
 				return;
 			}
 			new Notice(`已添加：${word}`);
-			await this.openTargetFile(targetPath);
+			if (this.settings.openAfterAdd) await this.openTargetFile(targetPath);
 		} catch (error) {
 			console.error("[vocab-collector] 写入失败：", error);
 			new Notice("写入词汇表失败，请检查目标文件路径");
@@ -253,6 +254,16 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.overwriteExisting).onChange(async (value) => {
 					this.plugin.settings.overwriteExisting = value;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("添加后跳转到词汇表")
+			.setDesc("开启时添加成功后自动在新标签页打开词汇表文件，关闭则留在当前笔记。默认开启。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.openAfterAdd).onChange(async (value) => {
+					this.plugin.settings.openAfterAdd = value;
 					await this.plugin.saveSettings();
 				}),
 			);
