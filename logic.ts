@@ -78,9 +78,22 @@ export interface UpsertOptions {
 	sortAlphabetically: boolean;
 }
 
+export type UpsertResultLabel = "inserted" | "updated" | "skipped" | "created" | "refused";
+
 export interface UpsertResult {
 	content: string;
-	result: "inserted" | "updated" | "skipped" | "created";
+	result: UpsertResultLabel;
+	reason?: string;
+}
+
+/** 统计表格数据行数（表头 + 分隔行之后连续的表行）。 */
+export function countDataRows(lines: string[], headerIndex: number): number {
+	let n = 0;
+	for (let r = headerIndex + 2; r < lines.length; r++) {
+		if (isTableRow(lines[r])) n++;
+		else break;
+	}
+	return n;
 }
 
 export function upsertTable(content: string, entry: VocabEntry, options: UpsertOptions): UpsertResult {
@@ -101,6 +114,7 @@ export function upsertTable(content: string, entry: VocabEntry, options: UpsertO
 		return { content: created, result: "created" };
 	}
 
+	const inputRows = range.end - (range.start + 2) + 1;
 	const headerCells = parseCells(lines[range.start]);
 	const needsMigration =
 		headerCells.length !== CANONICAL_HEADER.length ||
@@ -159,6 +173,13 @@ export function upsertTable(content: string, entry: VocabEntry, options: UpsertO
 			});
 			workingLines.splice(range.start + 2, dataRows.length, ...dataRows);
 		}
+		if (countDataRows(workingLines, range.start) < inputRows) {
+			return {
+				content: lines.join("\n"),
+				result: "refused",
+				reason: `检测到表格行数异常减少（${inputRows} → ${countDataRows(workingLines, range.start)}），已中止写入以防数据丢失`,
+			};
+		}
 		return { content: workingLines.join("\n"), result: "updated" };
 	}
 
@@ -175,5 +196,12 @@ export function upsertTable(content: string, entry: VocabEntry, options: UpsertO
 		workingLines.splice(range.end + 1, 0, newRow);
 	}
 
+	if (countDataRows(workingLines, range.start) < inputRows) {
+		return {
+			content: lines.join("\n"),
+			result: "refused",
+			reason: `检测到表格行数异常减少（${inputRows} → ${countDataRows(workingLines, range.start)}），已中止写入以防数据丢失`,
+		};
+	}
 	return { content: workingLines.join("\n"), result: "inserted" };
 }

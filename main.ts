@@ -1,7 +1,10 @@
 import { Notice, Plugin, PluginSettingTab, Setting, MarkdownView, TFile, FuzzySuggestModal } from "obsidian";
-import type { App } from "obsidian";
+import type { App, Editor } from "obsidian";
 import { DEFAULT_SETTINGS, type VocabCollectorSettings, type VocabEntry } from "./settings.ts";
-import { todayString, upsertTable } from "./logic.ts";
+import { todayString, upsertTable, type UpsertResult } from "./logic.ts";
+
+const BACKUP_DIR = ".obsidian/plugins/vocab-collector/backups";
+const MAX_BACKUPS = 30;
 
 export default class VocabCollectorPlugin extends Plugin {
 	settings: VocabCollectorSettings = { ...DEFAULT_SETTINGS };
@@ -36,23 +39,14 @@ export default class VocabCollectorPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData()) as Partial<VocabCollectorSettings>);
-		if ((this.settings as unknown as Record<string, unknown>).aiProvider !== undefined) {
-			const { aiProvider: _aiProvider, customBaseUrl: _b, customApiKey: _k, customModel: _m, includePhonetic: _p, ...rest } =
-				this.settings as unknown as Record<string, unknown>;
-			void _aiProvider;
-			void _b;
-			void _k;
-			void _m;
-			void _p;
-			this.settings = { ...(rest as unknown as VocabCollectorSettings), ...DEFAULT_SETTINGS, targetFile: (rest.targetFile as string) ?? DEFAULT_SETTINGS.targetFile, overwriteExisting: (rest.overwriteExisting as boolean) ?? DEFAULT_SETTINGS.overwriteExisting, sortAlphabetically: (rest.sortAlphabetically as boolean) ?? DEFAULT_SETTINGS.sortAlphabetically };
-			// 保留用户已有的 targetFile 等，其余回退到 DEFAULT；ai 相关字段直接丢弃
-			const raw = rest as Partial<VocabCollectorSettings>;
-			this.settings.targetFile = (raw.targetFile as string) ?? DEFAULT_SETTINGS.targetFile;
-			this.settings.overwriteExisting = raw.overwriteExisting ?? DEFAULT_SETTINGS.overwriteExisting;
-			this.settings.sortAlphabetically = raw.sortAlphabetically ?? DEFAULT_SETTINGS.sortAlphabetically;
-			await this.saveData(this.settings);
+		const data = (await this.loadData()) as Record<string, unknown> | null;
+		const cleaned: Partial<VocabCollectorSettings> = {};
+		if (data && typeof data === "object") {
+			cleaned.targetFile = typeof data.targetFile === "string" ? data.targetFile : undefined;
+			cleaned.overwriteExisting = typeof data.overwriteExisting === "boolean" ? data.overwriteExisting : undefined;
+			cleaned.sortAlphabetically = typeof data.sortAlphabetically === "boolean" ? data.sortAlphabetically : undefined;
 		}
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, cleaned);
 	}
 
 	async saveSettings() {
@@ -63,7 +57,98 @@ export default class VocabCollectorPlugin extends Plugin {
 		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 		if (!view) return null;
 		if (view.getMode() === "preview") return null;
-		return (view as unknown as { editor?: import("obsidian").Editor }).editor ?? null;
+		return (view as unknown as { editor?: Editor }).editor ?? null;
+	}
+
+	/** 若目标文件正打开在某个 Markdown 视图中，返回其编辑器（用于保留未保存内容）。 */
+	private getOpenEditor(path: string): Editor | null {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view as MarkdownView;
+			if (view.file?.path === path) {
+				const editor = (view as unknown as { editor?: Editor }).editor;
+				if (editor) return editor;
+			}
+		}
+		return null;
+	}
+
+	/** 写入前把当前文件内容备份到插件目录（保留最近 MAX_BACKUPS 份）。 */
+	private async backupFile(file: TFile): Promise<void> {
+		try {
+			const now = new Date();
+			const pad = (n: number) => String(n).padStart(2, "0");
+			const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+			const content = await this.app.vault.read(file);
+			const bakPath = `${BACKUP_DIR}/${stamp}-${file.basename}.md`;
+			await this.app.vault.adapter.write(bakPath, content);
+			try {
+				const list = await this.app.vault.adapter.list(BACKUP_DIR);
+				const files = list.files.filter((f) => f.endsWith(".md")).sort();
+				for (const f of files.slice(0, Math.max(0, files.length - MAX_BACKUPS))) {
+					await this.app.vault.adapter.remove(f);
+				}
+			} catch {
+				// 清理失败不影响主流程
+			}
+		} catch (e) {
+			console.warn("[vocab-collector] 写入前备份失败：", e);
+		}
+	}
+
+	private async openTargetFile(targetPath: string) {
+		const file = this.app.vault.getAbstractFileByPath(targetPath);
+		if (!(file instanceof TFile)) return;
+		const leaf = this.app.workspace.getLeaf(false);
+		await leaf.openFile(file, { active: true });
+	}
+
+	private async addWordToTable(
+		word: string,
+		targetPath: string,
+	): Promise<"added" | "skipped" | "refused" | "failed"> {
+		const entry: VocabEntry = { word, phonetic: "", meaning: "", date: todayString() };
+		const opts = {
+			overwrite: this.settings.overwriteExisting,
+			sortAlphabetically: this.settings.sortAlphabetically,
+		};
+
+		const abstractFile = this.app.vault.getAbstractFileByPath(targetPath);
+		if (!(abstractFile instanceof TFile)) {
+			// 文件不存在：新建（含表头 + 首行）
+			const parent = targetPath.includes("/") ? targetPath.slice(0, targetPath.lastIndexOf("/")) : "";
+			if (parent) {
+				const folder = this.app.vault.getAbstractFileByPath(parent);
+				if (!folder) await this.app.vault.createFolder(parent);
+			}
+			const tableResult = upsertTable("", entry, opts);
+			const tableText = tableResult.content.trimStart();
+			const fileContent = `---\ntitle: 词汇表\npublished: ${entry.date}\ntags:\n  - 单词\ndescription: 词汇积累\n---\n\n${tableText}`;
+			await this.app.vault.create(targetPath, fileContent);
+			return "added";
+		}
+
+		await this.backupFile(abstractFile);
+
+		let r: UpsertResult;
+		const openEditor = this.getOpenEditor(abstractFile.path);
+		if (openEditor) {
+			// 文件正打开：以编辑器缓冲区为源，写回后同步磁盘，避免重载丢未保存内容
+			r = upsertTable(openEditor.getValue(), entry, opts);
+			if (r.result === "refused") return "refused";
+			openEditor.setValue(r.content);
+			await this.app.vault.modify(abstractFile, r.content);
+		} else {
+			const holder: { r: UpsertResult } = { r: { content: "", result: "inserted" } };
+			await this.app.vault.process(abstractFile, (data) => {
+				holder.r = upsertTable(data, entry, opts);
+				return holder.r.result === "refused" ? data : holder.r.content;
+			});
+			r = holder.r;
+			if (r.result === "refused") return "refused";
+		}
+
+		if (r.result === "skipped") return "skipped";
+		return "added";
 	}
 
 	private async handleAddWord(preselected?: string) {
@@ -74,12 +159,10 @@ export default class VocabCollectorPlugin extends Plugin {
 			return;
 		}
 		const word = raw.replace(/\s+/g, " ").slice(0, 120);
-		const entry: VocabEntry = {
-			word,
-			phonetic: "",
-			meaning: "",
-			date: todayString(),
-		};
+		if (!word) {
+			new Notice("请先选中一个英文单词或短语");
+			return;
+		}
 
 		const targetPath = this.settings.targetFile.trim().replace(/^\/+/, "");
 		if (!targetPath) {
@@ -88,56 +171,25 @@ export default class VocabCollectorPlugin extends Plugin {
 		}
 
 		try {
-			const abstractFile = this.app.vault.getAbstractFileByPath(targetPath);
-			let outcome: "inserted" | "updated" | "skipped" | "created" = "inserted";
-			if (abstractFile instanceof TFile) {
-				const holder: { outcome: "inserted" | "updated" | "skipped" | "created" } = { outcome: "inserted" };
-				await this.app.vault.process(abstractFile, (data) => {
-					const r = upsertTable(data, entry, {
-						overwrite: this.settings.overwriteExisting,
-						sortAlphabetically: this.settings.sortAlphabetically,
-					});
-					holder.outcome = r.result;
-					return r.content;
-				});
-				outcome = holder.outcome;
-				if ((outcome as string) === "skipped") {
-					new Notice(`已存在：${word}（未覆盖）`);
-				} else if ((outcome as string) === "updated") {
-					new Notice(`已更新：${word}`);
-				} else {
-					new Notice(`已添加：${word}`);
-				}
-			} else {
-				const parent = targetPath.includes("/") ? targetPath.slice(0, targetPath.lastIndexOf("/")) : "";
-				if (parent) {
-					const folder = this.app.vault.getAbstractFileByPath(parent);
-					if (!folder) await this.app.vault.createFolder(parent);
-				}
-				const tableResult = upsertTable("", entry, {
-					overwrite: this.settings.overwriteExisting,
-					sortAlphabetically: this.settings.sortAlphabetically,
-				});
-				const tableText = tableResult.content.trimStart();
-				const fileContent = `---\ntitle: 词汇表\npublished: ${entry.date}\ntags:\n  - 单词\ndescription: 词汇积累\n---\n\n${tableText}`;
-				await this.app.vault.create(targetPath, fileContent);
-				new Notice(`已新建词汇表并添加：${word}`);
-				outcome = "created";
+			const result = await this.addWordToTable(word, targetPath);
+			if (result === "refused") {
+				new Notice("写入被中止：检测到表格行数异常减少，已保护原文");
+				return;
 			}
-
-			if ((outcome as string) === "skipped") return;
+			if (result === "failed") {
+				new Notice("写入词汇表失败，请检查目标文件路径");
+				return;
+			}
+			if (result === "skipped") {
+				new Notice(`已存在：${word}（未覆盖）`);
+				return;
+			}
+			new Notice(`已添加：${word}`);
 			await this.openTargetFile(targetPath);
 		} catch (error) {
 			console.error("[vocab-collector] 写入失败：", error);
 			new Notice("写入词汇表失败，请检查目标文件路径");
 		}
-	}
-
-	private async openTargetFile(targetPath: string) {
-		const file = this.app.vault.getAbstractFileByPath(targetPath);
-		if (!(file instanceof TFile)) return;
-		const leaf = this.app.workspace.getLeaf(false);
-		await leaf.openFile(file, { active: true });
 	}
 }
 
@@ -170,7 +222,7 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 		containerEl.empty();
 		containerEl.createEl("h2", { text: "Vocab Collector 设置" });
 		containerEl.createEl("p", {
-			text: "右键选中单词 → “添加单词” 直接写入词汇表，无需 AI，释义与音标留空由你后续补充。完成后自动跳转到词汇表文件。",
+			text: "右键选中单词 → “添加单词” 直接写入词汇表，无需 AI，释义与音标留空由你后续补充。每次写入前自动备份，检测到行数异常会中止写入。",
 			attr: { style: "opacity:.75;margin-bottom:12px;" },
 		});
 

@@ -107,3 +107,64 @@ describe("upsertTable", () => {
 		assert.ok(r.content.includes(CANONICAL_HEADER_LINE));
 	});
 });
+
+describe("upsertTable 行数守卫（防清空保护）", () => {
+	function dataRows(content: string): number {
+		const lines = content.replace(/\r\n/g, "\n").split("\n");
+		let header = -1;
+		let found = false;
+		for (let i = 0; i < lines.length - 1; i++) {
+			if (isTableRow(lines[i]) && isSeparatorRow(lines[i + 1])) {
+				header = i;
+				found = true;
+				break;
+			}
+		}
+		if (!found) return 0;
+		let n = 0;
+		for (let r = header + 2; r < lines.length; r++) {
+			if (isTableRow(lines[r])) n++;
+			else break;
+		}
+		return n;
+	}
+
+	it("旧 2 列迁移并插入后行数不减", () => {
+		const content = ["---", "title: x", "---", "", "|           |       |", "| --------- | ----- |", "| Server    | 服务器   |", "| Community | 社区，社会 |", ""].join("\n");
+		const before = dataRows(content);
+		const r = upsertTable(content, { word: "Apple", phonetic: "", meaning: "苹果", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		assert.ok(r.result === "inserted" || r.result === "created");
+		assert.ok(dataRows(r.content) >= before, "迁移+插入后行数不应减少");
+	});
+
+	it("旧 5 列（含例句）迁移后行数不减", () => {
+		const content = ["| 单词 | 音标 | 释义 | 例句 | 日期 |", "| --- | --- | --- | --- | --- |", "| Server | /s/ | 服务器 | hello ex | 2026-08-31 |", "| Zoo | /z/ | 动物园 | a long english sentence here | 2026-08-31 |"].join("\n");
+		const before = dataRows(content);
+		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		assert.ok(r.result === "inserted");
+		assert.ok(dataRows(r.content) >= before, "旧 5 列迁移后行数不应减少");
+	});
+
+	it("去重跳过与覆盖更新均不减少行数", () => {
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 | 2026-08-31 |", "| Zoo | /z/ | 动物园 | 2026-08-31 |"].join("\n");
+		const before = dataRows(content);
+		const skip = upsertTable(content, { word: "server", phonetic: "", meaning: "新", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		assert.equal(skip.result, "skipped");
+		assert.ok(dataRows(skip.content) >= before);
+		const upd = upsertTable(content, { word: "Zoo", phonetic: "/new/", meaning: "新动物园", date: "2026-09-01" }, { overwrite: true, sortAlphabetically: false });
+		assert.equal(upd.result, "updated");
+		assert.ok(dataRows(upd.content) >= before);
+	});
+
+	it("字母序排序后行数不减", () => {
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Zoo |  | 动物园 | 2026-08-31 |", "| Apple |  | 苹果 | 2026-08-31 |"].join("\n");
+		const before = dataRows(content);
+		const r = upsertTable(content, { word: "Banana", phonetic: "", meaning: "香蕉", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: true });
+		assert.equal(r.result, "inserted");
+		assert.ok(dataRows(r.content) >= before);
+		const idxApple = r.content.indexOf("Apple");
+		const idxBanana = r.content.indexOf("Banana");
+		const idxZoo = r.content.indexOf("Zoo");
+		assert.ok(idxApple < idxBanana && idxBanana < idxZoo);
+	});
+});
