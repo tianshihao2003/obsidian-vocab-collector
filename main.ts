@@ -98,7 +98,7 @@ export default class VocabCollectorPlugin extends Plugin {
 	private async openTargetFile(targetPath: string) {
 		const file = this.app.vault.getAbstractFileByPath(targetPath);
 		if (!(file instanceof TFile)) return;
-		const leaf = this.app.workspace.getLeaf(false);
+		const leaf = this.app.workspace.getLeaf(true);
 		await leaf.openFile(file, { active: true });
 	}
 
