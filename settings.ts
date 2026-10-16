@@ -6,7 +6,7 @@ export interface VocabCollectorSettings {
 }
 
 export const DEFAULT_SETTINGS: VocabCollectorSettings = {
-	targetFile: "content/posts/English笔记本/日常编程英语单词积累.md",
+	targetFile: "content/文章/English笔记本/日常编程英语单词积累.md",
 	overwriteExisting: false,
 	sortAlphabetically: false,
 	openAfterAdd: true,

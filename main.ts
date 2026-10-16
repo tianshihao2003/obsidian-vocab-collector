@@ -231,7 +231,7 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 			.setName("词汇表文件")
 			.setDesc("添加单词的目标 Markdown 文件（Vault 相对路径），表格将写入该文件。")
 			.addText((text) => {
-				text.setPlaceholder("content/posts/English笔记本/日常编程英语单词积累.md").setValue(this.plugin.settings.targetFile);
+				text.setPlaceholder("content/文章/English笔记本/日常编程英语单词积累.md").setValue(this.plugin.settings.targetFile);
 				text.onChange(async (value) => {
 					this.plugin.settings.targetFile = value.trim();
 					await this.plugin.saveSettings();
