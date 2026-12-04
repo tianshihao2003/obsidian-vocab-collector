@@ -7,7 +7,7 @@
 		"dev": "node esbuild.config.mjs",
 		"build": "pnpm typecheck && node esbuild.config.mjs production",
 		"typecheck": "tsc --noEmit",
-		"test": "node --test logic.test.ts manggo.test.ts bridge.test.ts manggo-plugin/main.test.js",
+		"test": "node --test logic.test.ts manggo.test.ts bridge.test.ts settings.test.ts manggo-plugin/main.test.js",
 		"pack:manggo": "node scripts/pack-manggo.mjs"
 	},
 	"devDependencies": {

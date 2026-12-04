@@ -28,6 +28,7 @@
     "manggo.test.ts",
     "bridge.ts",
     "bridge.test.ts",
-    "settings.ts"
+    "settings.ts",
+    "settings.test.ts"
   ]
 }

@@ -59,7 +59,7 @@ pnpm pack:manggo  # 打包 Manggo 插件为 dist/*.mplugin
 
 - 纯逻辑放 `logic.ts`（表格）与 `manggo.ts`（Manggo 请求解析）；`bridge.ts` 只管 `node:http`；`main.ts` 只做 Obsidian API 接线
 - `allowImportingTsExtensions` 故 import 带 `.ts`
-- 设置项必带默认值 `Object.assign` 合并，老 `data.json` 的历史 AI 字段自动迁移丢弃
+- 设置项统一走 `normalizeSettings()`：只覆盖合法字段，缺失字段保留默认值。**禁止** `Object.assign(DEFAULT_SETTINGS, cleaned)`——`cleaned` 里显式写的 `undefined` 会覆盖默认值（v1.1.0 踩过：旧 `data.json` 缺 `bridgePort` 导致端口变 `undefined`，收词口根本没监听 28461）
 - `VAULT_PATHS` 在 `esbuild.config.mjs` 顶部；`node:http`/`node:net` 必须留在 `external`
 - 右键菜单用 `workspace.on("editor-menu")` 注册
 - Manggo 插件源码在 `manggo-plugin/`，只打包 `manggo.plugin.json` 与 `main.js`，测试文件不进包

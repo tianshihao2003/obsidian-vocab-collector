@@ -1,6 +1,6 @@
 import { Notice, Plugin, PluginSettingTab, Setting, MarkdownView, TFile, FuzzySuggestModal, Platform } from "obsidian";
 import type { App, Editor } from "obsidian";
-import { DEFAULT_SETTINGS, type VocabCollectorSettings, type VocabEntry } from "./settings.ts";
+import { DEFAULT_SETTINGS, normalizeSettings, type VocabCollectorSettings, type VocabEntry } from "./settings.ts";
 import { todayString, upsertTable, type UpsertResult } from "./logic.ts";
 import { WordbookBridge } from "./bridge.ts";
 import { parseWordbookPayload } from "./manggo.ts";
@@ -47,21 +47,7 @@ export default class VocabCollectorPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		const data = (await this.loadData()) as Record<string, unknown> | null;
-		const cleaned: Partial<VocabCollectorSettings> = {};
-		if (data && typeof data === "object") {
-			cleaned.targetFile = typeof data.targetFile === "string" ? data.targetFile : undefined;
-			cleaned.overwriteExisting = typeof data.overwriteExisting === "boolean" ? data.overwriteExisting : undefined;
-			cleaned.sortAlphabetically = typeof data.sortAlphabetically === "boolean" ? data.sortAlphabetically : undefined;
-			cleaned.openAfterAdd = typeof data.openAfterAdd === "boolean" ? data.openAfterAdd : undefined;
-			cleaned.bridgeEnabled = typeof data.bridgeEnabled === "boolean" ? data.bridgeEnabled : undefined;
-			cleaned.bridgePort =
-				typeof data.bridgePort === "number" && Number.isInteger(data.bridgePort) && data.bridgePort >= 1 && data.bridgePort <= 65535
-					? data.bridgePort
-					: undefined;
-			cleaned.bridgeToken = typeof data.bridgeToken === "string" ? data.bridgeToken : undefined;
-		}
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, cleaned);
+		this.settings = normalizeSettings(await this.loadData());
 	}
 
 	async saveSettings() {
@@ -126,7 +112,10 @@ export default class VocabCollectorPlugin extends Plugin {
 		await this.stopBridge();
 		if (!this.settings.bridgeEnabled || !Platform.isDesktopApp) return;
 
-		const port = this.settings.bridgePort;
+		const port =
+			Number.isInteger(this.settings.bridgePort) && this.settings.bridgePort >= 1 && this.settings.bridgePort <= 65535
+				? this.settings.bridgePort
+				: DEFAULT_SETTINGS.bridgePort;
 		const bridge = new WordbookBridge({
 			port,
 			token: this.settings.bridgeToken,
