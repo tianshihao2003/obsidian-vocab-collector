@@ -7,7 +7,7 @@
 		"dev": "node esbuild.config.mjs",
 		"build": "pnpm typecheck && node esbuild.config.mjs production",
 		"typecheck": "tsc --noEmit",
-		"test": "node --test logic.test.ts manggo.test.ts"
+		"test": "node --test logic.test.ts manggo.test.ts bridge.test.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^22.10.0",

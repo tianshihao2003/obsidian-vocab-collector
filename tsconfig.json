@@ -26,6 +26,8 @@
     "logic.test.ts",
     "manggo.ts",
     "manggo.test.ts",
+    "bridge.ts",
+    "bridge.test.ts",
     "settings.ts"
   ]
 }
