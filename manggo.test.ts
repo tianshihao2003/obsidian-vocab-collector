@@ -49,4 +49,28 @@ describe("parseWordbookPayload", () => {
 	it("非对象请求体报错", () => {
 		assert.deepEqual(parseWordbookPayload(null, "2026-12-04"), { ok: false, error: "请求体必须是 JSON 对象" });
 	});
+
+	it("中译英时交换单词与释义", () => {
+		const r = parseWordbookPayload({ sourceText: "请求", translatedText: "Request", translationResult: "Request" }, "2026-12-04");
+		assert.deepEqual(r, { ok: true, entry: { word: "Request", phonetic: "", meaning: "请求", note: "", date: "2026-12-04" } });
+	});
+
+	it("中译英多行译文取第一行作单词", () => {
+		const r = parseWordbookPayload({ sourceText: "请求", translatedText: "Request\nAsk for", translationResult: "" }, "2026-12-04");
+		assert.equal(r.ok && r.entry.word, "Request");
+		assert.equal(r.ok && r.entry.meaning, "请求");
+	});
+
+	it("中译英时词典音标仍能取到", () => {
+		const r = parseWordbookPayload(
+			{
+				sourceText: "请求",
+				translatedText: "Request",
+				translationResult: { kind: "dictionary", dictionary: { pronunciations: [{ phonetic: "/rɪˈkwest/" }] } },
+			},
+			"2026-12-04",
+		);
+		assert.equal(r.ok && r.entry.word, "Request");
+		assert.equal(r.ok && r.entry.phonetic, "/rɪˈkwest/");
+	});
 });

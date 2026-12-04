@@ -24,13 +24,18 @@ function extractPhonetic(result: unknown): string {
 	return "";
 }
 
-/** 表格单元格不能换行：按行拆分、去空行、用「；」连接。 */
-function joinLines(text: string): string {
+/** 表格单元格不能换行：按行拆出去空行，调用方决定用「；」连接还是取第一行。 */
+function splitLines(text: string): string[] {
 	return text
 		.split(/\r?\n/)
 		.map((line) => line.trim())
-		.filter((line) => line !== "")
-		.join("；");
+		.filter((line) => line !== "");
+}
+
+const CJK = /[㐀-鿿豈-﫿]/;
+
+function containsCjk(text: string): boolean {
+	return CJK.test(text);
 }
 
 export function parseWordbookPayload(payload: unknown, date: string): ParseWordbookResult {
@@ -38,10 +43,17 @@ export function parseWordbookPayload(payload: unknown, date: string): ParseWordb
 
 	const sourceText =
 		typeof payload.sourceText === "string" ? payload.sourceText.trim().replace(/\s+/g, " ") : "";
-	const word = sourceText.slice(0, MAX_WORD_LENGTH);
+	if (sourceText === "") return { ok: false, error: "缺少单词原文" };
+
+	const translatedLines = typeof payload.translatedText === "string" ? splitLines(payload.translatedText) : [];
+	const translatedText = translatedLines.join("；");
+
+	// 中译英：Manggo 的 sourceText 是中文、translatedText 是英文，词表要英文在前。
+	const swap = translatedText !== "" && containsCjk(sourceText) && !containsCjk(translatedText);
+	const word = (swap ? (translatedLines[0] ?? "") : sourceText).slice(0, MAX_WORD_LENGTH);
 	if (word === "") return { ok: false, error: "缺少单词原文" };
 
-	const meaning = typeof payload.translatedText === "string" ? joinLines(payload.translatedText) : "";
+	const meaning = swap ? sourceText : translatedText;
 
 	return {
 		ok: true,
