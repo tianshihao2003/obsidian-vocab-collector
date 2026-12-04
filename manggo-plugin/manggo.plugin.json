@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "id": "com.dumplingandcake.obsidian-wordbook",
+  "name": "Obsidian 生词本",
+  "version": "1.0.0",
+  "description": "把 Manggo 查到的单词写入本机 Obsidian 词汇表。",
+  "author": "dumplingandcake",
+  "permissions": ["network"],
+  "runtime": {
+    "kind": "moejs",
+    "api": "manggo.plugin.v1",
+    "main": "main.js"
+  },
+  "services": [
+    {
+      "id": "obsidian-wordbook",
+      "kind": "wordbook",
+      "displayName": "Obsidian 生词本",
+      "entry": "add",
+      "config": [
+        {
+          "key": "endpoint",
+          "label": "收词口地址",
+          "control": "text",
+          "required": true,
+          "default": "http://127.0.0.1:28461/wordbook"
+        },
+        {
+          "key": "token",
+          "label": "访问令牌",
+          "control": "password",
+          "secret": true
+        }
+      ]
+    }
+  ]
+}
