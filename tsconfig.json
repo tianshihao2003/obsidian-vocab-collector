@@ -24,6 +24,8 @@
     "main.ts",
     "logic.ts",
     "logic.test.ts",
+    "manggo.ts",
+    "manggo.test.ts",
     "settings.ts"
   ]
 }
