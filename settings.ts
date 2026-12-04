@@ -16,5 +16,6 @@ export interface VocabEntry {
 	word: string;
 	phonetic: string;
 	meaning: string;
+	note: string;
 	date: string;
 }

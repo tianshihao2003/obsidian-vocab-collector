@@ -57,44 +57,66 @@ describe("findTableRange", () => {
 
 describe("upsertTable", () => {
 	it("空内容创建新表", () => {
-		const r = upsertTable("", { word: "Server", phonetic: "/s/", meaning: "服务器", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
+		const r = upsertTable("", { word: "Server", phonetic: "/s/", meaning: "服务器", note: "", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
 		assert.equal(r.result, "created");
 		assert.ok(r.content.includes(CANONICAL_HEADER_LINE));
 		assert.ok(r.content.includes(CANONICAL_SEPARATOR));
 		assert.ok(r.content.includes("Server"));
 	});
 
-	it("旧 2 列空表头迁移为 4 列", () => {
+	it("旧 2 列空表头迁移为 5 列", () => {
 		const content = ["---", "title: x", "---", "", "|           |       |", "| --------- | ----- |", "| Server    | 服务器   |", ""].join("\n");
-		const r = upsertTable(content, { word: "Hello", phonetic: "/h/", meaning: "你好", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
+		const r = upsertTable(content, { word: "Hello", phonetic: "/h/", meaning: "你好", note: "", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
 		assert.ok(r.content.includes(CANONICAL_HEADER_LINE));
-		assert.ok(r.content.includes("| Server |  | 服务器 |"));
+		assert.ok(r.content.includes("| Server |  | 服务器 |  |  |"));
 		assert.ok(r.content.includes("Hello"));
 	});
 
-	it("旧 5 列（含例句）的第四列被丢弃", () => {
-		const oldContent = ["| 单词 | 音标 | 释义 | 例句 | 日期 |", "| --- | --- | --- | --- | --- |", "| Server | /s/ | 服务器 | hello example | 2026-08-31 |"].join("\n");
-		const r = upsertTable(oldContent, { word: "Hi", phonetic: "", meaning: "嗨", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
+	it("旧 4 列迁移为 5 列并保留日期", () => {
+		const content = ["| 单词 | 音标 | 释义 | 日期 |", "| --- | --- | --- | --- |", "| Server | /s/ | 服务器 | 2026-08-30 |"].join("\n");
+		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", note: "", date: "2026-12-04" }, { overwrite: false, sortAlphabetically: false });
 		assert.ok(r.content.includes(CANONICAL_HEADER_LINE));
-		assert.ok(!r.content.includes("例句"));
+		assert.ok(r.content.includes("| Server | /s/ | 服务器 |  | 2026-08-30 |"));
+	});
+
+	it("旧 5 列（例句）迁移到笔记列", () => {
+		const content = ["| 单词 | 音标 | 释义 | 例句 | 日期 |", "| --- | --- | --- | --- | --- |", "| Server | /s/ | 服务器 | hello example | 2026-08-30 |"].join("\n");
+		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", note: "", date: "2026-12-04" }, { overwrite: false, sortAlphabetically: false });
+		assert.ok(r.content.includes(CANONICAL_HEADER_LINE));
+		assert.ok(r.content.includes("| Server | /s/ | 服务器 | hello example | 2026-08-30 |"));
 	});
 
 	it("去重跳过", () => {
-		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 | 2026-08-31 |"].join("\n");
-		const r = upsertTable(content, { word: "server", phonetic: "", meaning: "新", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 |  | 2026-08-31 |"].join("\n");
+		const r = upsertTable(content, { word: "server", phonetic: "", meaning: "新", note: "", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
 		assert.equal(r.result, "skipped");
 	});
 
 	it("覆盖更新", () => {
-		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 | 2026-08-31 |"].join("\n");
-		const r = upsertTable(content, { word: "Server", phonetic: "/new/", meaning: "新释义", date: "2026-08-31" }, { overwrite: true, sortAlphabetically: false });
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 |  | 2026-08-31 |"].join("\n");
+		const r = upsertTable(content, { word: "Server", phonetic: "/new/", meaning: "新释义", note: "", date: "2026-08-31" }, { overwrite: true, sortAlphabetically: false });
 		assert.equal(r.result, "updated");
 		assert.ok(r.content.includes("新释义"));
 	});
 
+	it("覆盖时保留手写笔记", () => {
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 | 手写笔记 | 2026-08-30 |"].join("\n");
+		const r = upsertTable(content, { word: "Server", phonetic: "/new/", meaning: "新释义", note: "", date: "2026-12-04" }, { overwrite: true, sortAlphabetically: false });
+		assert.equal(r.result, "updated");
+		assert.ok(r.content.includes("手写笔记"));
+		assert.ok(r.content.includes("新释义"));
+	});
+
+	it("覆盖时非空 note 覆盖旧笔记", () => {
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 | 旧笔记 | 2026-08-30 |"].join("\n");
+		const r = upsertTable(content, { word: "Server", phonetic: "", meaning: "服务器", note: "新笔记", date: "2026-12-04" }, { overwrite: true, sortAlphabetically: false });
+		assert.ok(r.content.includes("新笔记"));
+		assert.ok(!r.content.includes("旧笔记"));
+	});
+
 	it("字母序排序", () => {
-		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Zoo |  | 动物园 | 2026-08-31 |"].join("\n");
-		const r = upsertTable(content, { word: "Apple", phonetic: "", meaning: "苹果", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: true });
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Zoo |  | 动物园 |  | 2026-08-31 |"].join("\n");
+		const r = upsertTable(content, { word: "Apple", phonetic: "", meaning: "苹果", note: "", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: true });
 		const idxApple = r.content.indexOf("Apple");
 		const idxZoo = r.content.indexOf("Zoo");
 		assert.ok(idxApple < idxZoo);
@@ -102,7 +124,7 @@ describe("upsertTable", () => {
 
 	it("无表格时在 frontmatter 后创建", () => {
 		const content = "---\ntitle: 词汇表\n---\n\n正文";
-		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
+		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", note: "", date: "2026-08-31" }, { overwrite: false, sortAlphabetically: false });
 		assert.equal(r.result, "created");
 		assert.ok(r.content.includes(CANONICAL_HEADER_LINE));
 	});
@@ -132,34 +154,42 @@ describe("upsertTable 行数守卫（防清空保护）", () => {
 	it("旧 2 列迁移并插入后行数不减", () => {
 		const content = ["---", "title: x", "---", "", "|           |       |", "| --------- | ----- |", "| Server    | 服务器   |", "| Community | 社区，社会 |", ""].join("\n");
 		const before = dataRows(content);
-		const r = upsertTable(content, { word: "Apple", phonetic: "", meaning: "苹果", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		const r = upsertTable(content, { word: "Apple", phonetic: "", meaning: "苹果", note: "", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
 		assert.ok(r.result === "inserted" || r.result === "created");
 		assert.ok(dataRows(r.content) >= before, "迁移+插入后行数不应减少");
+	});
+
+	it("旧 4 列迁移后行数不减", () => {
+		const content = ["| 单词 | 音标 | 释义 | 日期 |", "| --- | --- | --- | --- |", "| Server | /s/ | 服务器 | 2026-08-31 |", "| Zoo | /z/ | 动物园 | 2026-08-31 |"].join("\n");
+		const before = dataRows(content);
+		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", note: "", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		assert.ok(r.result === "inserted");
+		assert.ok(dataRows(r.content) >= before, "旧 4 列迁移后行数不应减少");
 	});
 
 	it("旧 5 列（含例句）迁移后行数不减", () => {
 		const content = ["| 单词 | 音标 | 释义 | 例句 | 日期 |", "| --- | --- | --- | --- | --- |", "| Server | /s/ | 服务器 | hello ex | 2026-08-31 |", "| Zoo | /z/ | 动物园 | a long english sentence here | 2026-08-31 |"].join("\n");
 		const before = dataRows(content);
-		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		const r = upsertTable(content, { word: "Hi", phonetic: "", meaning: "嗨", note: "", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
 		assert.ok(r.result === "inserted");
 		assert.ok(dataRows(r.content) >= before, "旧 5 列迁移后行数不应减少");
 	});
 
 	it("去重跳过与覆盖更新均不减少行数", () => {
-		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 | 2026-08-31 |", "| Zoo | /z/ | 动物园 | 2026-08-31 |"].join("\n");
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Server | /s/ | 服务器 |  | 2026-08-31 |", "| Zoo | /z/ | 动物园 |  | 2026-08-31 |"].join("\n");
 		const before = dataRows(content);
-		const skip = upsertTable(content, { word: "server", phonetic: "", meaning: "新", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
+		const skip = upsertTable(content, { word: "server", phonetic: "", meaning: "新", note: "", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: false });
 		assert.equal(skip.result, "skipped");
 		assert.ok(dataRows(skip.content) >= before);
-		const upd = upsertTable(content, { word: "Zoo", phonetic: "/new/", meaning: "新动物园", date: "2026-09-01" }, { overwrite: true, sortAlphabetically: false });
+		const upd = upsertTable(content, { word: "Zoo", phonetic: "/new/", meaning: "新动物园", note: "", date: "2026-09-01" }, { overwrite: true, sortAlphabetically: false });
 		assert.equal(upd.result, "updated");
 		assert.ok(dataRows(upd.content) >= before);
 	});
 
 	it("字母序排序后行数不减", () => {
-		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Zoo |  | 动物园 | 2026-08-31 |", "| Apple |  | 苹果 | 2026-08-31 |"].join("\n");
+		const content = [CANONICAL_HEADER_LINE, CANONICAL_SEPARATOR, "| Zoo |  | 动物园 |  | 2026-08-31 |", "| Apple |  | 苹果 |  | 2026-08-31 |"].join("\n");
 		const before = dataRows(content);
-		const r = upsertTable(content, { word: "Banana", phonetic: "", meaning: "香蕉", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: true });
+		const r = upsertTable(content, { word: "Banana", phonetic: "", meaning: "香蕉", note: "", date: "2026-09-01" }, { overwrite: false, sortAlphabetically: true });
 		assert.equal(r.result, "inserted");
 		assert.ok(dataRows(r.content) >= before);
 		const idxApple = r.content.indexOf("Apple");

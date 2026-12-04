@@ -107,7 +107,7 @@ export default class VocabCollectorPlugin extends Plugin {
 		word: string,
 		targetPath: string,
 	): Promise<"added" | "skipped" | "refused" | "failed"> {
-		const entry: VocabEntry = { word, phonetic: "", meaning: "", date: todayString() };
+		const entry: VocabEntry = { word, phonetic: "", meaning: "", note: "", date: todayString() };
 		const opts = {
 			overwrite: this.settings.overwriteExisting,
 			sortAlphabetically: this.settings.sortAlphabetically,
