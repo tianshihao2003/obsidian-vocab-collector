@@ -1,16 +1,20 @@
-import { Notice, Plugin, PluginSettingTab, Setting, MarkdownView, TFile, FuzzySuggestModal } from "obsidian";
+import { Notice, Plugin, PluginSettingTab, Setting, MarkdownView, TFile, FuzzySuggestModal, Platform } from "obsidian";
 import type { App, Editor } from "obsidian";
 import { DEFAULT_SETTINGS, type VocabCollectorSettings, type VocabEntry } from "./settings.ts";
 import { todayString, upsertTable, type UpsertResult } from "./logic.ts";
+import { WordbookBridge } from "./bridge.ts";
+import { parseWordbookPayload } from "./manggo.ts";
 
 const BACKUP_DIR = ".obsidian/plugins/vocab-collector/backups";
 const MAX_BACKUPS = 30;
 
 export default class VocabCollectorPlugin extends Plugin {
 	settings: VocabCollectorSettings = { ...DEFAULT_SETTINGS };
+	private bridge: WordbookBridge | null = null;
 
 	async onload() {
 		await this.loadSettings();
+		await this.startBridge();
 
 		this.addCommand({
 			id: "collect-vocab",
@@ -38,6 +42,10 @@ export default class VocabCollectorPlugin extends Plugin {
 		this.addSettingTab(new VocabCollectorSettingTab(this.app, this));
 	}
 
+	async onunload() {
+		await this.stopBridge();
+	}
+
 	async loadSettings() {
 		const data = (await this.loadData()) as Record<string, unknown> | null;
 		const cleaned: Partial<VocabCollectorSettings> = {};
@@ -46,6 +54,12 @@ export default class VocabCollectorPlugin extends Plugin {
 			cleaned.overwriteExisting = typeof data.overwriteExisting === "boolean" ? data.overwriteExisting : undefined;
 			cleaned.sortAlphabetically = typeof data.sortAlphabetically === "boolean" ? data.sortAlphabetically : undefined;
 			cleaned.openAfterAdd = typeof data.openAfterAdd === "boolean" ? data.openAfterAdd : undefined;
+			cleaned.bridgeEnabled = typeof data.bridgeEnabled === "boolean" ? data.bridgeEnabled : undefined;
+			cleaned.bridgePort =
+				typeof data.bridgePort === "number" && Number.isInteger(data.bridgePort) && data.bridgePort >= 1 && data.bridgePort <= 65535
+					? data.bridgePort
+					: undefined;
+			cleaned.bridgeToken = typeof data.bridgeToken === "string" ? data.bridgeToken : undefined;
 		}
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, cleaned);
 	}
@@ -103,11 +117,59 @@ export default class VocabCollectorPlugin extends Plugin {
 		await leaf.openFile(file, { active: true });
 	}
 
-	private async addWordToTable(
-		word: string,
+	private targetPath(): string {
+		return this.settings.targetFile.trim().replace(/^\/+/, "");
+	}
+
+	/** 启动（或重启）本地收词口；未启用或非桌面端时什么都不做。 */
+	async startBridge(): Promise<void> {
+		await this.stopBridge();
+		if (!this.settings.bridgeEnabled || !Platform.isDesktopApp) return;
+
+		const port = this.settings.bridgePort;
+		const bridge = new WordbookBridge({
+			port,
+			token: this.settings.bridgeToken,
+			parse: (payload) => parseWordbookPayload(payload, todayString()),
+			handle: async (entry) => {
+				const path = this.targetPath();
+				if (!path) throw new Error("未配置词汇表文件");
+				const result = await this.addEntryToTable(entry, path);
+				if (result === "failed") throw new Error("写入词汇表失败");
+				new Notice(
+					result === "skipped"
+						? `已存在：${entry.word}（未覆盖）`
+						: result === "updated"
+							? `已更新：${entry.word}`
+							: `已添加：${entry.word}`,
+				);
+				return result;
+			},
+			log: (message, error) => console.error(`[vocab-collector] ${message}`, error ?? ""),
+		});
+
+		try {
+			await bridge.start();
+			this.bridge = bridge;
+			console.log(`[vocab-collector] 收词口已启动：127.0.0.1:${bridge.boundPort}`);
+		} catch (error) {
+			console.error("[vocab-collector] 收词口启动失败：", error);
+			const reason = error instanceof Error ? error.message : String(error);
+			new Notice(`收词口启动失败（端口 ${port}）：${reason}`);
+		}
+	}
+
+	private async stopBridge(): Promise<void> {
+		const bridge = this.bridge;
+		if (!bridge) return;
+		this.bridge = null;
+		await bridge.stop();
+	}
+
+	private async addEntryToTable(
+		entry: VocabEntry,
 		targetPath: string,
-	): Promise<"added" | "skipped" | "refused" | "failed"> {
-		const entry: VocabEntry = { word, phonetic: "", meaning: "", note: "", date: todayString() };
+	): Promise<"added" | "updated" | "skipped" | "refused" | "failed"> {
 		const opts = {
 			overwrite: this.settings.overwriteExisting,
 			sortAlphabetically: this.settings.sortAlphabetically,
@@ -149,7 +211,16 @@ export default class VocabCollectorPlugin extends Plugin {
 		}
 
 		if (r.result === "skipped") return "skipped";
+		if (r.result === "updated") return "updated";
 		return "added";
+	}
+
+	/** 手动划词入口：只带单词，其余列留空。 */
+	private addWordToTable(
+		word: string,
+		targetPath: string,
+	): Promise<"added" | "updated" | "skipped" | "refused" | "failed"> {
+		return this.addEntryToTable({ word, phonetic: "", meaning: "", note: "", date: todayString() }, targetPath);
 	}
 
 	private async handleAddWord(preselected?: string) {
@@ -183,6 +254,11 @@ export default class VocabCollectorPlugin extends Plugin {
 			}
 			if (result === "skipped") {
 				new Notice(`已存在：${word}（未覆盖）`);
+				return;
+			}
+			if (result === "updated") {
+				new Notice(`已更新：${word}`);
+				if (this.settings.openAfterAdd) await this.openTargetFile(targetPath);
 				return;
 			}
 			new Notice(`已添加：${word}`);
@@ -277,5 +353,51 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}),
 			);
+
+		new Setting(containerEl)
+			.setName("启用本地收词口")
+			.setDesc("开启后 Manggo 生词本可通过 127.0.0.1 写入词汇表；修改后立即生效。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.bridgeEnabled).onChange(async (value) => {
+					this.plugin.settings.bridgeEnabled = value;
+					await this.plugin.saveSettings();
+					await this.plugin.startBridge();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName("收词口端口")
+			.setDesc("默认 28461，只监听 127.0.0.1；失焦后生效。")
+			.addText((text) => {
+				text.inputEl.type = "number";
+				text.inputEl.min = "1";
+				text.inputEl.max = "65535";
+				text.setValue(String(this.plugin.settings.bridgePort));
+				text.onChange(async (value) => {
+					const port = Number(value);
+					if (!Number.isInteger(port) || port < 1 || port > 65535) return;
+					this.plugin.settings.bridgePort = port;
+					await this.plugin.saveSettings();
+				});
+				text.inputEl.addEventListener("blur", () => {
+					void this.plugin.startBridge();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName("访问令牌")
+			.setDesc("留空表示不鉴权；非空时 Manggo 插件需填相同令牌。失焦后生效。")
+			.addText((text) => {
+				text.inputEl.type = "password";
+				text.setPlaceholder("留空表示不鉴权");
+				text.setValue(this.plugin.settings.bridgeToken);
+				text.onChange(async (value) => {
+					this.plugin.settings.bridgeToken = value.trim();
+					await this.plugin.saveSettings();
+				});
+				text.inputEl.addEventListener("blur", () => {
+					void this.plugin.startBridge();
+				});
+			});
 	}
 }

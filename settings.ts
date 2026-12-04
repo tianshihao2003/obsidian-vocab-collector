@@ -3,6 +3,9 @@ export interface VocabCollectorSettings {
 	overwriteExisting: boolean;
 	sortAlphabetically: boolean;
 	openAfterAdd: boolean;
+	bridgeEnabled: boolean;
+	bridgePort: number;
+	bridgeToken: string;
 }
 
 export const DEFAULT_SETTINGS: VocabCollectorSettings = {
@@ -10,6 +13,9 @@ export const DEFAULT_SETTINGS: VocabCollectorSettings = {
 	overwriteExisting: false,
 	sortAlphabetically: false,
 	openAfterAdd: true,
+	bridgeEnabled: true,
+	bridgePort: 28461,
+	bridgeToken: "",
 };
 
 export interface VocabEntry {
