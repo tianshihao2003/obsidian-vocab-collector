@@ -16,6 +16,7 @@ describe("normalizeSettings", () => {
 		assert.equal(s.bridgePort, 28461);
 		assert.equal(s.bridgeToken, "");
 		assert.equal(s.bridgeEnabled, true);
+		assert.equal(s.autoPhonetic, true);
 	});
 
 	it("合法新字段覆盖默认值", () => {

@@ -6,6 +6,7 @@ export interface VocabCollectorSettings {
 	bridgeEnabled: boolean;
 	bridgePort: number;
 	bridgeToken: string;
+	autoPhonetic: boolean;
 }
 
 export const DEFAULT_SETTINGS: VocabCollectorSettings = {
@@ -16,6 +17,7 @@ export const DEFAULT_SETTINGS: VocabCollectorSettings = {
 	bridgeEnabled: true,
 	bridgePort: 28461,
 	bridgeToken: "",
+	autoPhonetic: true,
 };
 
 /** 只接受已知字段的合法值；缺失/非法字段保留默认值（不会被 undefined 覆盖）。 */
@@ -38,6 +40,7 @@ export function normalizeSettings(data: unknown): VocabCollectorSettings {
 		settings.bridgePort = record.bridgePort;
 	}
 	if (typeof record.bridgeToken === "string") settings.bridgeToken = record.bridgeToken;
+	if (typeof record.autoPhonetic === "boolean") settings.autoPhonetic = record.autoPhonetic;
 	return settings;
 }
 

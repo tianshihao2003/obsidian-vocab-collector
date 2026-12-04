@@ -8,7 +8,7 @@ Obsidian 插件「Vocab Collector」：在任意笔记中选中英文单词/短�
 
 - 选中收录：命令面板 `添加单词到词汇表` + 编辑器右键菜单 `添加单词`
 - 手动添加：选中文本作为 `单词` 列写入，`音标`/`释义`/`笔记` 留空，`日期` 自动填当天
-- Manggo 生词本：`POST http://127.0.0.1:28461/wordbook`，写入 `单词`/`音标`/`释义`，`笔记` 留空
+- Manggo 生词本：`POST http://127.0.0.1:28461/wordbook`，写入 `单词`/`音标`/`释义`，`笔记` 留空；Manggo 只传文本译文时，`autoPhonetic` 会查有道→Free Dictionary 补音标
 - 词汇表：5 列 `单词 | 音标 | 释义 | 笔记 | 日期`，首次写入自动迁移旧 2/4/5 列，去重键为单词归一化（小写/全半角/空格），支持覆盖或跳过、末尾追加或字母序
 - 自动跳转：仅手动添加成功后跳转；Manggo 写入只弹 Notice
 - 零运行时依赖；纯逻辑层 `logic.ts` / `manggo.ts` 可被 `node:test` 测试
@@ -57,7 +57,8 @@ pnpm pack:manggo  # 打包 Manggo 插件为 dist/*.mplugin
 
 ## 架构约束
 
-- 纯逻辑放 `logic.ts`（表格）与 `manggo.ts`（Manggo 请求解析）；`bridge.ts` 只管 `node:http`；`main.ts` 只做 Obsidian API 接线
+- 纯逻辑放 `logic.ts`（表格）、`manggo.ts`（Manggo 请求解析）与 `phonetic.ts`（音标查询）；`bridge.ts` 只管 `node:http`；`main.ts` 只做 Obsidian API 接线
+- 网络请求必须走 Obsidian `requestUrl`（绕过 CORS），不要用渲染进程 `fetch`；`phonetic.ts` 通过注入的 `fetchJson` 保持可测
 - `allowImportingTsExtensions` 故 import 带 `.ts`
 - 设置项统一走 `normalizeSettings()`：只覆盖合法字段，缺失字段保留默认值。**禁止** `Object.assign(DEFAULT_SETTINGS, cleaned)`——`cleaned` 里显式写的 `undefined` 会覆盖默认值（v1.1.0 踩过：旧 `data.json` 缺 `bridgePort` 导致端口变 `undefined`，收词口根本没监听 28461）
 - `VAULT_PATHS` 在 `esbuild.config.mjs` 顶部；`node:http`/`node:net` 必须留在 `external`

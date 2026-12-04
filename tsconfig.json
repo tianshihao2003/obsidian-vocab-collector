@@ -29,6 +29,8 @@
     "bridge.ts",
     "bridge.test.ts",
     "settings.ts",
-    "settings.test.ts"
+    "settings.test.ts",
+    "phonetic.ts",
+    "phonetic.test.ts"
   ]
 }

@@ -1,9 +1,10 @@
-import { Notice, Plugin, PluginSettingTab, Setting, MarkdownView, TFile, FuzzySuggestModal, Platform } from "obsidian";
+import { Notice, Plugin, PluginSettingTab, Setting, MarkdownView, TFile, FuzzySuggestModal, Platform, requestUrl } from "obsidian";
 import type { App, Editor } from "obsidian";
 import { DEFAULT_SETTINGS, normalizeSettings, type VocabCollectorSettings, type VocabEntry } from "./settings.ts";
 import { todayString, upsertTable, type UpsertResult } from "./logic.ts";
 import { WordbookBridge } from "./bridge.ts";
 import { parseWordbookPayload } from "./manggo.ts";
+import { lookupPhonetic } from "./phonetic.ts";
 
 const BACKUP_DIR = ".obsidian/plugins/vocab-collector/backups";
 const MAX_BACKUPS = 30;
@@ -107,6 +108,18 @@ export default class VocabCollectorPlugin extends Plugin {
 		return this.settings.targetFile.trim().replace(/^\/+/, "");
 	}
 
+	/** 用 Obsidian 的 requestUrl 绕过 CORS，查询在线词典。 */
+	private async fetchJson(url: string): Promise<unknown> {
+		try {
+			const response = await requestUrl({ url, headers: { "User-Agent": "Mozilla/5.0" }, throw: false });
+			if (response.status < 200 || response.status >= 300) return null;
+			return JSON.parse(response.text);
+		} catch (error) {
+			console.warn("[vocab-collector] 音标查询失败：", url, error);
+			return null;
+		}
+	}
+
 	/** 启动（或重启）本地收词口；未启用或非桌面端时什么都不做。 */
 	async startBridge(): Promise<void> {
 		await this.stopBridge();
@@ -123,14 +136,18 @@ export default class VocabCollectorPlugin extends Plugin {
 			handle: async (entry) => {
 				const path = this.targetPath();
 				if (!path) throw new Error("未配置词汇表文件");
-				const result = await this.addEntryToTable(entry, path);
+				const finalEntry =
+					this.settings.autoPhonetic && !entry.phonetic
+						? { ...entry, phonetic: await lookupPhonetic(entry.word, (url) => this.fetchJson(url)) }
+						: entry;
+				const result = await this.addEntryToTable(finalEntry, path);
 				if (result === "failed") throw new Error("写入词汇表失败");
 				new Notice(
 					result === "skipped"
-						? `已存在：${entry.word}（未覆盖）`
+						? `已存在：${finalEntry.word}（未覆盖）`
 						: result === "updated"
-							? `已更新：${entry.word}`
-							: `已添加：${entry.word}`,
+							? `已更新：${finalEntry.word}`
+							: `已添加：${finalEntry.word}`,
 				);
 				return result;
 			},
@@ -388,5 +405,15 @@ class VocabCollectorSettingTab extends PluginSettingTab {
 					void this.plugin.startBridge();
 				});
 			});
+
+		new Setting(containerEl)
+			.setName("自动补音标")
+			.setDesc("Manggo 写入且没带音标时，自动查有道词典（失败再查 Free Dictionary）；关闭则音标留空。")
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.autoPhonetic).onChange(async (value) => {
+					this.plugin.settings.autoPhonetic = value;
+					await this.plugin.saveSettings();
+				}),
+			);
 	}
 }
