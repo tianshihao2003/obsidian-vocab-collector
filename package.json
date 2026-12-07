@@ -7,8 +7,9 @@
 		"dev": "node esbuild.config.mjs",
 		"build": "pnpm typecheck && node esbuild.config.mjs production",
 		"typecheck": "tsc --noEmit",
-		"test": "node --test logic.test.ts manggo.test.ts bridge.test.ts settings.test.ts phonetic.test.ts manggo-plugin/main.test.js",
-		"pack:manggo": "node scripts/pack-manggo.mjs"
+		"test": "node --test logic.test.ts manggo.test.ts bridge.test.ts settings.test.ts phonetic.test.ts manggo-plugin/main.test.js feishu-bridge/test/*.test.mjs",
+		"pack:manggo": "node scripts/pack-manggo.mjs",
+		"bridge:feishu": "node feishu-bridge/bridge.mjs"
 	},
 	"devDependencies": {
 		"@types/node": "^22.10.0",

@@ -42,6 +42,18 @@ pnpm pack:manggo   # 生成 dist/manggo-obsidian-wordbook.mplugin
 - `音标` = 词典结果第一个 `pronunciation.phonetic`；没有时自动查有道词典（失败再查 Free Dictionary），可用「自动补音标」开关关闭
 - `笔记` = 留空
 
+## 飞书多维表格（替代 Obsidian）
+
+不想写进 Obsidian 时，用 `feishu-bridge/` 把生词直接写进飞书多维表格：
+
+1. `npm i -g @larksuite/cli`，然后 `lark-cli auth login` 完成授权
+2. 复制 `feishu-bridge/config.example.json` 为 `config.json`，填 `baseToken`、`tableId`
+3. `pnpm bridge:feishu`（或双击 `start-feishu-bridge.cmd`）
+4. Manggo 的收词口地址改成 `http://127.0.0.1:28462/wordbook`
+
+写入字段为 `单词 / 音标 / 释义 / 日期`；按「单词」查重，已存在只更新释义与音标，
+不动日期、笔记、分类。详见 `feishu-bridge/README.md`。
+
 ## 安装
 
 1. `pnpm install && pnpm build`，产物 `main.js`

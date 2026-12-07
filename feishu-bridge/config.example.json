@@ -1,0 +1,8 @@
+{
+  "port": 28462,
+  "token": "",
+  "baseToken": "填入多维表格 base token",
+  "tableId": "tbl 开头的 table id",
+  "cliPath": "",
+  "autoPhonetic": true
+}
