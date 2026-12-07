@@ -2,3 +2,4 @@ node_modules/
 main.js
 dist/
 feishu-bridge/config.json
+feishu-bridge/bridge.log

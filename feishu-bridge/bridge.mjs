@@ -147,6 +147,15 @@ const server = createServer((req, res) => {
 	void handleRequest(req, res);
 });
 
+server.on("error", (error) => {
+	if (error.code === "EADDRINUSE") {
+		console.error(`[feishu-bridge] 端口 ${config.port} 已被占用（桥可能已经在运行）`);
+	} else {
+		console.error("[feishu-bridge] 启动失败：", error);
+	}
+	process.exit(1);
+});
+
 server.listen(config.port, "127.0.0.1", () => {
 	console.log(`[feishu-bridge] 已启动：http://127.0.0.1:${config.port}/wordbook`);
 	console.log(`[feishu-bridge] Base ${config.baseToken} / Table ${config.tableId}`);

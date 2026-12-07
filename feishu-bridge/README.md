@@ -51,6 +51,15 @@ pnpm bridge:feishu
 
 启动后访问 `http://127.0.0.1:28462/wordbook`。
 
+## Windows 登录自启
+
+计划任务（`scripts/register-feishu-bridge-task.ps1`）需要管理员权限；普通权限下用「启动」文件夹：
+
+1. 把 `start-feishu-bridge-hidden.vbs` 的快捷方式放进 `shell:startup`
+2. 登录后自动后台运行，无窗口
+3. 日志：`feishu-bridge/bridge.log`
+4. 停止：任务管理器结束监听 28462 的 `node.exe`，或删除启动文件夹里的快捷方式
+
 ## 接到 Manggo
 
 Manggo 生词本服务的「收词口地址」改成：
